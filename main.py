@@ -61,8 +61,10 @@ def reduce(u, sets):
 
 
 def search(sets, order):
-    # Relabel the elements so that bit i is the i-th rarest element:
-    # the lowest set bit is then a good element to branch on.
+    # Relabel the elements so that bit i is the i-th hardest element to
+    # cover (least total size of the sets holding it): the lowest set bit
+    # is then a good element to branch on and to start the bound from.
+    order = sorted(order, key=lambda low: sum(s.bit_count() for s in sets if s & low))
     k = len(order)
     ns = []
     for s in sets:
@@ -122,27 +124,47 @@ def search(sets, order):
         return c if c > lb else lb
 
     def dfs(u, r):
-        # True when u can be covered with at most r sets.
-        if r == 1:
-            for s in cov[(u & -u).bit_length() - 1]:
-                if not u & ~s:
-                    return True
+        # True when u can be covered with at most r sets (r >= 2).
+        # fail[u] = the largest r known to be too few for u.
+        if r > 2 and get(u, 0) >= r:
             return False
-        if get(u, 0) >= r:
-            return False
-        lb = bound(u)
+        lb = need[u.bit_count()]
+        if lb <= r:
+            m = u
+            lb = 0
+            while m:
+                lb += 1
+                m &= ~nb[(m & -m).bit_length() - 1]
         if lb > r:
-            fail[u] = lb - 1
+            if r > 2:
+                fail[u] = lb - 1
             return False
+        c = cov[(u & -u).bit_length() - 1]
+        if r == 2:
+            for s in c:
+                v = u & ~s
+                if not v:
+                    return True
+                for t in cov[(v & -v).bit_length() - 1]:
+                    if not v & ~t:
+                        return True
+            return False
+        if r > 3 and len(c) > 1:
+            c = sorted(c, key=lambda s: (s & u).bit_count(), reverse=True)
         r1 = r - 1
-        for s in cov[(u & -u).bit_length() - 1]:
+        for s in c:
             v = u & ~s
             if not v or dfs(v, r1):
                 return True
         fail[u] = r
         return False
 
-    for r in range(bound(full), ub):
+    lb = bound(full)
+    if lb < 2:
+        if full in ns:
+            return 1
+        lb = 2
+    for r in range(lb, ub):
         if dfs(full, r):
             return r
     return ub
